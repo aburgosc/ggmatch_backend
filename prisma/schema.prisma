@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                 String                    @id @default(uuid())
+  email              String                    @unique
+  password           String
+  alias              String                    @unique
+  timezone           String?
+  location           String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  role               UserRole                  @default(USER)
+  hashedRefreshToken String?
+  reputation         ReputationEvent[]
+  teamMembers        TeamMember[]
+  aimHeroScores      AimHeroScore[]
+  messages           Message[]
+  playerAds          PlayerAd[]
+  conversations      ConversationParticipant[]
+}
+
+model Team {
+  id                 String           @id @default(uuid())
+  name               String           @unique
+  tag                String           @unique
+  openToChallenges   Boolean          @default(true)
+  description        String?
+  logoUrl            String?
+  bannerUrl          String?
+  country            String?
+  region             String? // We keep this as State/Region
+  city               String? // Commune/City
+  website            String?
+  socials            Json?            @default("{}")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  inviteCode         String?          @unique
+  sentChallenges     Challenge[]      @relation("ChallengerTeam")
+  receivedChallenges Challenge[]      @relation("TargetTeam")
+  members            TeamMember[]
+  sports             SportGame[]      @relation("SportGameToTeam")
+  sportStats         TeamSportStats[]
+}
+
+model TeamMember {
+  id       String   @id @default(uuid())
+  userId   String
+  teamId   String
+  role     TeamRole @default(MEMBER)
+  joinedAt DateTime @default(now())
+  team     Team     @relation(fields: [teamId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, teamId])
+}
+
+model SportGame {
+  id         String           @id @default(uuid())
+  name       String           @unique
+  type       SportType
+  formats    Json
+  levels     Json
+  platforms  Json?
+  regions    Json?
+  challenges Challenge[]
+  teams      Team[]           @relation("SportGameToTeam")
+  teamStats  TeamSportStats[]
+  playerAds  PlayerAd[]
+}
+
+model Challenge {
+  id               String          @id @default(uuid())
+  challengerTeamId String
+  targetTeamId     String?
+  sportGameId      String
+  status           ChallengeStatus @default(DRAFT)
+  format           String
+  level            String?
+  scheduledDate    DateTime?
+  location         String?
+  notes            String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  challengerTeam   Team            @relation("ChallengerTeam", fields: [challengerTeamId], references: [id])
+  sportGame        SportGame       @relation(fields: [sportGameId], references: [id])
+  targetTeam       Team?           @relation("TargetTeam", fields: [targetTeamId], references: [id])
+  match            Match?
+  messages         Message[]
+}
+
+model Message {
+  id             String   @id @default(uuid())
+  challengeId    String?
+  conversationId String?
+  userId         String
+  content        String
+  isRead         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  challenge    Challenge?    @relation(fields: [challengeId], references: [id])
+  conversation Conversation? @relation(fields: [conversationId], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+}
+
+model Conversation {
+  id           String                    @id @default(uuid())
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  id             String       @id @default(uuid())
+  userId         String
+  conversationId String
+  isArchived     Boolean      @default(false)
+  user           User         @relation(fields: [userId], references: [id])
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  @@unique([userId, conversationId])
+}
+
+model Match {
+  id          String    @id @default(uuid())
+  challengeId String    @unique
+  playedAt    DateTime?
+  confirmedAt DateTime?
+  challenge   Challenge @relation(fields: [challengeId], references: [id])
+  results     Result[]
+}
+
+model Result {
+  id             String            @id @default(uuid())
+  matchId        String
+  reporterTeamId String
+  score          String
+  status         MatchResultStatus @default(PENDING)
+  evidenceUrl    String?
+  createdAt      DateTime          @default(now())
+  match          Match             @relation(fields: [matchId], references: [id])
+}
+
+model ReputationEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  score     Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model Report {
+  id         String   @id @default(uuid())
+  reporterId String
+  reportedId String
+  type       String
+  reason     String
+  status     String   @default("PENDING")
+  createdAt  DateTime @default(now())
+}
+
+model TeamSportStats {
+  id          String    @id @default(uuid())
+  teamId      String
+  sportGameId String
+  points      Int       @default(0)
+  wins        Int       @default(0)
+  losses      Int       @default(0)
+  draws       Int       @default(0)
+  team        Team      @relation(fields: [teamId], references: [id])
+  sportGame   SportGame @relation(fields: [sportGameId], references: [id])
+
+  @@unique([teamId, sportGameId])
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum TeamRole {
+  CAPTAIN
+  MEMBER
+}
+
+enum SportType {
+  PHYSICAL
+  ESPORT
+}
+
+enum ChallengeStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  COMPLETED
+  CANCELLED
+}
+
+enum MatchResultStatus {
+  PENDING
+  VERIFIED
+  DISPUTED
+}
+
+model AimHeroScore {
+  id       String   @id @default(uuid())
+  userId   String
+  score    Int
+  playedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id])
+}
+
+// Simple temporary table for session validation to prevent replay attacks/impossible scores
+model GameSession {
+  id        String   @id @default(uuid())
+  userId    String?
+  startedAt DateTime @default(now())
+  used      Boolean  @default(false)
+}
+
+model PlayerAd {
+  id           String   @id @default(uuid())
+  userId       String
+  sportGameId  String
+  type         String // DUO, TEAM, FLEX, ETC
+  role         String? // ADC, Portero, etc
+  rank         String? // Oro, Amateur, etc
+  description  String?
+  availability String? // "Noches", "Findes"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id])
+  sportGame SportGame @relation(fields: [sportGameId], references: [id])
+}
